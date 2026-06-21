@@ -172,6 +172,13 @@ export default async function Dashboard() {
             </div>
             <div className="hidden sm:block h-8 w-px bg-white/10" />
             <Link
+              href="/dialer"
+              className="flex items-center gap-2 px-3 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 rounded-lg transition-all border border-emerald-500/20 hover:border-emerald-500/40 text-sm font-medium"
+            >
+              <PhoneIncoming className="size-4" />
+              <span className="hidden sm:inline">Web Dialer</span>
+            </Link>
+            <Link
               href="/agents"
               className="flex items-center gap-2 px-3 py-2 bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 rounded-lg transition-all border border-purple-500/20 hover:border-purple-500/40 text-sm font-medium"
             >
