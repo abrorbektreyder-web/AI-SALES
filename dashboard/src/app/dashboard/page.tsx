@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 import Link from "next/link";
-import { Search, PhoneIncoming, LogOut, Users } from "lucide-react";
+import { Search, PhoneIncoming, LogOut, Users, Settings } from "lucide-react";
 import prisma from "@/lib/db";
 import { startOfDay, subDays } from "date-fns";
 import { DashboardClient } from "@/components/features/dashboard-client";
@@ -170,7 +170,16 @@ export default async function Dashboard() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" alt="avatar" />
             </div>
+            <Link
+              href="/settings"
+              className="flex items-center gap-2 px-3 py-2 text-white/70 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
+            >
+              <Settings className="w-4 h-4" />
+              <span className="hidden sm:inline font-medium">Sozlamalar</span>
+            </Link>
+            
             <div className="hidden sm:block h-8 w-px bg-white/10" />
+            
             <Link
               href="/billing"
               className="flex items-center gap-2 px-3 py-2 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-500 rounded-lg transition-all border border-yellow-500/20 hover:border-yellow-500/40 text-sm font-medium"

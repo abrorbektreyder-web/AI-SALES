@@ -27,6 +27,7 @@ export default function SettingsPage() {
   const [formSecret, setFormSecret] = useState('');
   const [formSipBase, setFormSipBase] = useState('');
   const [formName, setFormName] = useState('');
+  const [formUserSip, setFormUserSip] = useState('');
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -39,6 +40,7 @@ export default function SettingsPage() {
           setFormSecret(data.organization.zadarmApiSecret || '');
           setFormSipBase(data.organization.zadarmSipBase || '');
           setFormName(data.organization.name || '');
+          setFormUserSip(data.userSipExtension || '');
         }
       })
       .finally(() => setLoading(false));
@@ -60,6 +62,7 @@ export default function SettingsPage() {
           zadarmApiKey: formKey,
           zadarmApiSecret: formSecret,
           zadarmSipBase: formSipBase,
+          userSipExtension: formUserSip
         }),
       });
       const data = await res.json();
@@ -191,19 +194,32 @@ export default function SettingsPage() {
           </div>
 
           {/* ATS SIP Base */}
-          <div>
-            <label className="text-xs text-white/50 mb-1.5 block font-medium">ATS SIP Bazasi (Prefiksi)</label>
-            <input
-              type="text"
-              value={formSipBase}
-              onChange={e => setFormSipBase(e.target.value)}
-              placeholder="559324  (Moya ATS dagi login prefiksi)"
-              className="w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 text-sm text-white placeholder:text-white/20 focus:outline-none focus:border-purple-500/50 focus:ring-2 focus:ring-purple-500/10 transition-all font-mono"
-            />
-            <p className="text-[11px] text-white/30 mt-1.5">
-              Sotuvchi &quot;100&quot; extension bilan ulansa, to&apos;liq login: <span className="font-mono text-white/50">{formSipBase || '559324'}-100</span>
-            </p>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs text-white/50 mb-1.5 block font-medium">ATS SIP Bazasi (Prefiksi)</label>
+              <input
+                type="text"
+                value={formSipBase}
+                onChange={e => setFormSipBase(e.target.value)}
+                placeholder="559324"
+                className="w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 text-sm text-white placeholder:text-white/20 focus:outline-none focus:border-purple-500/50 focus:ring-2 focus:ring-purple-500/10 transition-all font-mono"
+              />
+            </div>
+            
+            <div>
+              <label className="text-xs text-white/50 mb-1.5 block font-medium text-emerald-400">Mening ATS Raqamim (ROP)</label>
+              <input
+                type="text"
+                value={formUserSip}
+                onChange={e => setFormUserSip(e.target.value)}
+                placeholder="100"
+                className="w-full bg-emerald-500/5 border border-emerald-500/20 rounded-xl py-3 px-4 text-sm text-emerald-100 placeholder:text-emerald-500/30 focus:outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/20 transition-all font-mono"
+              />
+            </div>
           </div>
+          <p className="text-[11px] text-white/30 mt-1.5">
+            Mening to'liq SIP loginim: <span className="font-mono text-white/50">{formSipBase || '559324'}-{formUserSip || '100'}</span>
+          </p>
 
           {/* Test result */}
           {testResult && (

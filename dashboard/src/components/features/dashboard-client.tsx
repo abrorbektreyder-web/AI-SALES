@@ -43,6 +43,8 @@ const stagger: Variants = {
 };
 
 
+import { useRouter } from 'next/navigation';
+
 export function DashboardClient({
   displayScore,
   displayDiff,
@@ -56,12 +58,22 @@ export function DashboardClient({
 }: DashboardClientProps) {
   const [mounted, setMounted] = useState(false);
   const [pulseOn, setPulseOn] = useState(true);
+  const router = useRouter();
 
   useEffect(() => {
     setMounted(true);
     const interval = setInterval(() => setPulseOn(p => !p), 2000);
-    return () => clearInterval(interval);
-  }, []);
+    
+    // Auto-refresh the dashboard data every 5 seconds
+    const dataInterval = setInterval(() => {
+      router.refresh();
+    }, 5000);
+
+    return () => {
+      clearInterval(interval);
+      clearInterval(dataInterval);
+    };
+  }, [router]);
 
   const dashOffset = 97.38 * (1 - (displayScore / 5.0));
 

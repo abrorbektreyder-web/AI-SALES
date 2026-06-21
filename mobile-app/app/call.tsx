@@ -8,8 +8,11 @@ import Animated, { useSharedValue, useAnimatedStyle, withSpring, withRepeat, wit
 import { Audio } from 'expo-av';
 import * as SecureStore from 'expo-secure-store';
 import { sipClient } from '../lib/sipClient';
+import { useKeepAwake } from 'expo-keep-awake';
+import * as Notifications from 'expo-notifications';
 
 export default function CallScreen() {
+  useKeepAwake();
   const router = useRouter();
   const { number } = useLocalSearchParams();
   
@@ -28,6 +31,33 @@ export default function CallScreen() {
   const pulseScale = useSharedValue(1);
   const avatarScale = useSharedValue(0.5);
   const avatarOpacity = useSharedValue(0);
+
+  const startForegroundService = async () => {
+    if (Platform.OS !== 'android') return;
+    try {
+      await Notifications.setNotificationChannelAsync('call', {
+        name: 'Active Call',
+        importance: Notifications.AndroidImportance.HIGH,
+      });
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: 'Suhbat davom etmoqda',
+          body: 'AI Sales Pilot orqali gaplashyapsiz...',
+          sticky: true,
+        },
+        trigger: null,
+        identifier: 'active-call',
+      });
+    } catch (e) {
+      console.log('Notification Error', e);
+    }
+  };
+
+  const stopForegroundService = async () => {
+    try {
+      await Notifications.dismissNotificationAsync('active-call');
+    } catch (e) {}
+  };
 
   useEffect(() => {
     // Ekran ochilganda "Gudok" animatsiyasini boshlash
@@ -111,6 +141,7 @@ export default function CallScreen() {
       }, 1000);
 
       // 5. Attempt SIP call in background
+      startForegroundService();
       sipClient.makeCall(
         (number as string), 
         () => {
@@ -128,6 +159,7 @@ export default function CallScreen() {
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
+      stopForegroundService();
       sipClient.dispose();
       // Cleanup: Agar recording qolib ketgan bo'lsa to'xtatamiz
       if (recordingRef.current) {
@@ -287,6 +319,7 @@ export default function CallScreen() {
 
   const handleHangUp = async () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    stopForegroundService();
     sipClient.hangUp();
     // Muhim: Navigatsiyadan OLDIN stopRecordingandUpload chaqiramiz (kutib kutmasligimiz ixtiyoriy lekin yozish to'xtashi shart)
     await stopRecordingAndUpload(true); 

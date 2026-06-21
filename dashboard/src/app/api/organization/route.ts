@@ -31,7 +31,8 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ 
       success: true, 
-      organization: dbUser.organization 
+      organization: dbUser.organization,
+      userSipExtension: dbUser.sipExtension
     });
   } catch (error: any) {
     console.error('Organization GET Error:', error);
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Ruxsat yo\'q' }, { status: 403 });
   }
 
-  const { zadarmApiKey, zadarmApiSecret, zadarmSipBase, name } = await req.json();
+  const { zadarmApiKey, zadarmApiSecret, zadarmSipBase, name, userSipExtension } = await req.json();
 
   const dbUser = await prisma.user.findUnique({
     where: { id: user.userId },
@@ -65,6 +66,14 @@ export async function POST(req: NextRequest) {
         zadarmSipBase,
       }
     });
+    
+    // Update user's sip extension
+    if (userSipExtension !== undefined) {
+      await prisma.user.update({
+        where: { id: user.userId },
+        data: { sipExtension: userSipExtension || null }
+      });
+    }
   } else {
     // Create new
     org = await prisma.organization.create({
@@ -76,11 +85,15 @@ export async function POST(req: NextRequest) {
         users: { connect: { id: user.userId } }
       }
     });
+    
     await prisma.user.update({
       where: { id: user.userId },
-      data: { organizationId: org.id }
+      data: { 
+        organizationId: org.id,
+        sipExtension: userSipExtension || null
+      }
     });
   }
 
-  return NextResponse.json({ success: true, organization: org });
+  return NextResponse.json({ success: true, organization: org, userSipExtension });
 }
