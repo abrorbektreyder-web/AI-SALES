@@ -63,6 +63,7 @@ export async function POST(req: NextRequest) {
       phone: user.phone,
       role: user.role,
       name: user.name,
+      organizationId: user.organizationId,
     });
 
     return NextResponse.json({
@@ -73,6 +74,7 @@ export async function POST(req: NextRequest) {
         name: user.name,
         phone: user.phone,
         role: user.role,
+        organizationId: user.organizationId,
       },
     }, { headers: corsHeaders() });
   } catch (error: any) {

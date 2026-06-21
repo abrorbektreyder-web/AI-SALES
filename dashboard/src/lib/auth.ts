@@ -28,6 +28,7 @@ export interface JwtPayload {
   phone: string;
   role: string;
   name: string;
+  organizationId?: string | null;
 }
 
 export function signToken(payload: JwtPayload): string {

@@ -18,7 +18,10 @@ export async function GET(req: NextRequest) {
 
   try {
     const agents = await prisma.user.findMany({
-      where: { role: "AGENT" },
+      where: { 
+        role: "AGENT",
+        organizationId: auth.payload.organizationId || null,
+      },
       select: {
         id: true,
         name: true,
@@ -84,6 +87,7 @@ export async function POST(req: NextRequest) {
         phone: data.phone,
         password: hashedPassword,
         role: "AGENT",
+        organizationId: auth.payload.organizationId || null,
       },
       select: {
         id: true,
