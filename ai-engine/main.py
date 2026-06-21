@@ -7,7 +7,7 @@ import os
 import asyncio
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import httpx
@@ -54,6 +54,10 @@ class AnalyzeResponse(BaseModel):
     summary: str
     transcript: str
     recommendedLessonId: str | None = None
+
+class QueuedResponse(BaseModel):
+    message: str
+    callId: str
 
 
 # ========== DATABASE HELPER ==========
@@ -109,6 +113,22 @@ def update_analysis_in_db(call_id: str, score: int, summary: str, transcript: st
     except Exception as e:
         conn.rollback()
         raise e
+    finally:
+        cur.close()
+        conn.close()
+
+def update_analysis_status_failed(call_id: str):
+    """Agar tahlil oxiriga yetmasa CallRecord statusini FAILED ga o'zgartirish"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            UPDATE "CallRecord" SET status = 'FAILED' WHERE id = %s
+        """, (call_id,))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"Failed to update status to FAILED: {e}")
     finally:
         cur.close()
         conn.close()
@@ -277,53 +297,43 @@ async def health_check():
     }
 
 
-@app.post("/api/analyze", response_model=AnalyzeResponse)
-async def analyze_call(request: AnalyzeRequest):
-    """
-    Asosiy endpoint: Audio suhbatni tahlil qilish
-    
-    1. Audio URL dan faylni yuklab oladi
-    2. Whisper API orqali matnga aylantiradi (STT)
-    3. GPT-4o-mini orqali tahlil qiladi va 1-5 ball beradi
-    4. Natijani bazaga yozadi
-    """
+async def background_analyze(call_id: str, audio_url: str):
+    """Orqa fonda ishlovchi tahlil logikasi"""
     try:
-        # 1. STT — Ovozni matnga aylantirish
-        transcript = await transcribe_audio(request.audioUrl)
+        print(f"[Engine] {call_id} uchun tahlil boshlandi...")
+        transcript = await transcribe_audio(audio_url)
         
         if not transcript or len(transcript.strip()) < 10:
-            raise HTTPException(
-                status_code=400, 
-                detail="Audio fayldan matn ajratib bo'lmadi (juda qisqa yoki shovqinli)"
-            )
-        
-        # 2. LLM — Tahlil qilish
+            print(f"[Engine Error] {call_id} matn ajratib bo'lmadi")
+            update_analysis_status_failed(call_id)
+            return
+            
         score, summary, tag = await analyze_with_llm(transcript)
-        
-        # 3. Bazadan mos dars izlash
         lesson_id = find_lesson_in_db(tag) if tag else None
         
-        # 4. Bazaga yozish
         update_analysis_in_db(
-            call_id=request.callId,
+            call_id=call_id,
             score=score,
             summary=summary,
             transcript=transcript,
             lesson_id=lesson_id
         )
-        
-        return AnalyzeResponse(
-            callId=request.callId,
-            score=score,
-            summary=summary,
-            transcript=transcript,
-            recommendedLessonId=lesson_id
-        )
-    
-    except HTTPException:
-        raise
+        print(f"[Engine Success] {call_id} muvaffaqiyatli yakunlandi!")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Tahlilda xato: {str(e)}")
+        print(f"[Engine Error] {call_id} tahlilda xato: {str(e)}")
+        update_analysis_status_failed(call_id)
+
+
+@app.post("/api/analyze", response_model=QueuedResponse)
+async def analyze_call(request: AnalyzeRequest, background_tasks: BackgroundTasks):
+    """
+    Asinxron endpoint: Audio suhbatni tahlil qilish navbatga qo'yiladi
+    """
+    background_tasks.add_task(background_analyze, request.callId, request.audioUrl)
+    return QueuedResponse(
+        message="Tahlil navbatga qo'shildi va asinxron boshlandi",
+        callId=request.callId
+    )
 
 
 if __name__ == "__main__":

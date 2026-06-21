@@ -97,13 +97,12 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Tahlil Vercel Serverless ichida tez bajarilishi uchun qisqa kutamiz (await)
-    const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
-    const proto = req.headers.get("x-forwarded-proto") || "http"; // Testda http
-    const appUrl = `${proto}://${host}`;
+    // Tahlil asinxron (Background Worker) Python API ga yuboriladi
+    const AI_ENGINE_URL = process.env.AI_ENGINE_URL || "http://localhost:8001";
     
     try {
-      await fetch(`${appUrl}/api/analyze`, {
+      // Bu so'rov juda tez (instant) javob qaytaradi (queued status)
+      await fetch(`${AI_ENGINE_URL}/api/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -112,7 +111,7 @@ export async function POST(req: NextRequest) {
         }),
       });
     } catch (e) {
-      console.error("AI Tahlil xatosi:", e);
+      console.error("AI Engine'ga ulanishda xato:", e);
     }
 
     return NextResponse.json(
