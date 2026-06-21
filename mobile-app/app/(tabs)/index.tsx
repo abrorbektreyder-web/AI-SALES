@@ -1,9 +1,10 @@
 import React, { useState, useRef } from 'react';
-import { View, Text, StyleSheet, Pressable, SafeAreaView, Linking } from 'react-native';
-import { Phone, Delete } from 'lucide-react-native';
+import { View, Text, StyleSheet, Pressable, SafeAreaView, Linking, Platform } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import Animated, { useSharedValue, useAnimatedStyle, withSpring, FadeInUp } from 'react-native-reanimated';
+import * as SecureStore from 'expo-secure-store';
 
 type AnimatedButtonProps = {
   onPress: () => void;
@@ -36,7 +37,7 @@ const AnimatedButton = ({ onPress, children, style, onLongPress }: AnimatedButto
   const handlePress = () => {
     if (longPressedRef.current) {
       longPressedRef.current = false;
-      return; // Long press allaqachon ishladi — onPress ni o'tkazib yuboramiz
+      return; 
     }
     onPress();
   };
@@ -87,12 +88,26 @@ export default function DialerScreen() {
     if (!phoneNumber) return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     
-    // Native oynaga (SIM) o'tkazish bekor qilindi.
-    // Ilova ichidagi maxsus Call (Qong'iroq) oynasiga o'tamiz.
     router.push({
       pathname: "/call",
       params: { number: phoneNumber }
     });
+  };
+
+  const handleLogout = async () => {
+    try {
+      if (Platform.OS === 'web') {
+        localStorage.removeItem('auth_token');
+        localStorage.removeItem('user_data');
+      } else {
+        await SecureStore.deleteItemAsync('auth_token');
+        await SecureStore.deleteItemAsync('user_data');
+      }
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.replace('/(auth)/login');
+    } catch (e) {
+      console.error("Logout error", e);
+    }
   };
 
   const DialButton = ({ num, letters, onLongPress }: { num: string; letters: string; onLongPress?: () => void }) => (
@@ -107,7 +122,6 @@ export default function DialerScreen() {
   );
 
   const handleLongPressZero = () => {
-    // 0 ni bosib tursa — + yoziladi (onPress ishlamaydi, ref bilan bloklangan)
     if (phoneNumber.length < 15) {
       setPhoneNumber((prev) => prev + '+');
     }
@@ -116,6 +130,15 @@ export default function DialerScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
+      {/* Logout Header */}
+      <Animated.View entering={FadeInUp.duration(500)} style={styles.header}>
+        <View />
+        <Pressable onPress={handleLogout} style={styles.logoutBtn}>
+          <Ionicons name="log-out-outline" color="#38BDF8" size={20} />
+          <Text style={{color: '#38BDF8', fontSize: 13, marginLeft: 4, fontWeight: '600'}}>Chiqish</Text>
+        </Pressable>
+      </Animated.View>
+
       <View style={styles.displayContainer}>
         <Text
           style={[
@@ -151,14 +174,14 @@ export default function DialerScreen() {
           <DialButton num="#" letters=" " />
         </View>
 
-        <View style={[styles.row, { marginTop: 24, paddingHorizontal: 32 }]}>
+        <View style={[styles.row, { marginTop: 12, paddingHorizontal: 32 }]}>
           <View style={{ flex: 1 }} />
           
           <AnimatedButton
             onPress={handleCall}
             style={styles.callButton}
           >
-            <Phone size={32} color="#FFFFFF" fill="#FFFFFF" />
+             <Ionicons name="call" size={28} color="#FFFFFF" />
           </AnimatedButton>
 
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -168,7 +191,7 @@ export default function DialerScreen() {
                 onLongPress={handleLongDelete}
                 style={styles.deleteButton}
               >
-                <Delete size={28} color="#94A3B8" />
+                 <Ionicons name="backspace-outline" size={28} color="#94A3B8" />
               </AnimatedButton>
             )}
           </View>
@@ -181,16 +204,30 @@ export default function DialerScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F172A', // Slate 900
+    backgroundColor: '#0F172A',
     justifyContent: 'flex-end',
     paddingBottom: 40,
   },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+    paddingTop: 20,
+    alignItems: 'center',
+  },
+  logoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 10,
+    backgroundColor: '#1E293B',
+    borderRadius: 12,
+  },
   displayContainer: {
     flex: 1,
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 24,
-    paddingBottom: 40,
+    minHeight: 80,
   },
   displayText: {
     color: '#F8FAFC',
@@ -208,29 +245,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   dialButton: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#1E293B', // Slate 800
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: '#1E293B',
     justifyContent: 'center',
     alignItems: 'center',
   },
   dialNumber: {
-    color: '#F8FAFC', // Slate 50
-    fontSize: 28,
+    color: '#F8FAFC',
+    fontSize: 20,
     fontWeight: '400',
   },
   dialLetters: {
-    color: '#64748B', // Slate 500
+    color: '#64748B',
     fontSize: 10,
     fontWeight: '600',
     marginTop: 2,
   },
   callButton: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: '#10B981', // Emerald 500
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: '#10B981',
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#10B981',

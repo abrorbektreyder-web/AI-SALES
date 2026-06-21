@@ -1,13 +1,28 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { sipService } from '../services/sipService';
 import { Audio } from 'expo-av';
 import { Platform } from 'react-native';
+
+import * as SecureStore from 'expo-secure-store';
 
 export function useCall() {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [isCalling, setIsCalling] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
+  const [token, setToken] = useState<string | null>(null);
+
+  // Load token on init to hit authorized endpoints
+  useEffect(() => {
+    const loadToken = async () => {
+      if (Platform.OS === 'web') {
+        setToken(localStorage.getItem('auth_token'));
+      } else {
+        setToken(await SecureStore.getItemAsync('auth_token'));
+      }
+    };
+    loadToken();
+  }, []);
 
   const recordingRef = useRef<Audio.Recording | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -63,25 +78,47 @@ export function useCall() {
 
   const uploadAudioToServer = async (fileUri: string) => {
     try {
-        console.log('Uploading audio to backend server (S3 mock)...');
-        const formData = new FormData();
-        // Append file...
-        const fileExt = Platform.OS === 'ios' ? 'm4a' : 'caf';
-        formData.append('audioFile', {
-             uri: fileUri,
-             type: 'audio/' + fileExt,
-             name: `call-record-${Date.now()}.${fileExt}`
-        } as any);
+        if (!token) {
+          console.warn('[Upload] No auth token found. Skipping upload.');
+          return;
+        }
+
+        console.log('[Mobile] Uploading audio to backend:', fileUri);
         
-        // Example push to our AI ENGINE backend later (FastAPI)
-        // const response = await fetch('http://localhost:8000/api/analyze-audio', {
-        //    method: 'POST',
-        //    body: formData,
-        //    headers: { 'Content-Type': 'multipart/form-data' }
-        // });
-        // const result = await response.json();
+        const localApiUrl = 'http://172.24.96.1:3000/api'; // LOCAL_IP_HERE
+        
+        const formData = new FormData();
+        const fileExt = Platform.OS === 'ios' ? 'm4a' : 'm4a';
+        
+        // Prepare the file object for fetch
+        const fileToUpload = {
+          uri: fileUri,
+          type: 'audio/' + fileExt,
+          name: `mobile_call_${Date.now()}.${fileExt}`
+        };
+
+        formData.append('audio', fileToUpload as any);
+        formData.append('customerPhone', phoneNumber);
+        formData.append('durationSec', callDuration.toString());
+        
+        const response = await fetch(`${localApiUrl}/upload/audio`, {
+           method: 'POST',
+           body: formData,
+           headers: { 
+             'Authorization': `Bearer ${token}`,
+             'Accept': 'application/json'
+           }
+        });
+
+        const result = await response.json();
+        if (response.ok) {
+           console.log('[Upload Success]', result);
+           alert('Qo‘ng‘iroq tahlilga yuborildi!');
+        } else {
+           console.error('[Upload Failed]', result);
+        }
     } catch (e) {
-        console.error('Upload error', e);
+        console.error('[Upload Error]', e);
     }
   };
 

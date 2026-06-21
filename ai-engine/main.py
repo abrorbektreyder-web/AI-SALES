@@ -7,7 +7,7 @@ import os
 import asyncio
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import httpx
@@ -54,6 +54,10 @@ class AnalyzeResponse(BaseModel):
     summary: str
     transcript: str
     recommendedLessonId: str | None = None
+
+class QueuedResponse(BaseModel):
+    message: str
+    callId: str
 
 
 # ========== DATABASE HELPER ==========
@@ -109,6 +113,22 @@ def update_analysis_in_db(call_id: str, score: int, summary: str, transcript: st
     except Exception as e:
         conn.rollback()
         raise e
+    finally:
+        cur.close()
+        conn.close()
+
+def update_analysis_status_failed(call_id: str):
+    """Agar tahlil oxiriga yetmasa CallRecord statusini FAILED ga o'zgartirish"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            UPDATE "CallRecord" SET status = 'FAILED' WHERE id = %s
+        """, (call_id,))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"Failed to update status to FAILED: {e}")
     finally:
         cur.close()
         conn.close()
@@ -234,64 +254,86 @@ async def analyze_with_llm(transcript: str) -> tuple[int, str, str]:
 
 # ========== API ENDPOINTS ==========
 
+
+
+@app.get("/")
+async def root():
+    """Service information"""
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(content=f"""
+        <html>
+            <head><title>AI Sales Pilot — Engine</title></head>
+            <body style="font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background: #0f172a; color: white;">
+                <h1 style="color: #38bdf8;">AI Sales Pilot — Engine is Running</h1>
+                <p>Status: <span style="color: #4ade80;">Active</span></p>
+                <div style="background: #1e293b; padding: 20px; border-radius: 8px; border: 1px solid #334155;">
+                    <p>API Docs: <a href="/docs" style="color: #38bdf8;">/docs</a></p>
+                    <p>Health Check: <a href="/api/health" style="color: #38bdf8;">/api/health</a></p>
+                </div>
+            </body>
+        </html>
+    """)
+
+
 @app.get("/api/health")
 async def health_check():
-    """Server holati"""
+    """Server holati va baza ulanishini tekshirish"""
+    db_status = "error"
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT 1")
+        cur.close()
+        conn.close()
+        db_status = "ok"
+    except Exception as e:
+        db_status = f"error: {str(e)}"
+
     return {
         "status": "ok",
         "engine": "AI Sales Pilot",
         "groq_configured": bool(GROQ_API_KEY),
-        "database_configured": bool(DATABASE_URL)
+        "database": db_status
     }
 
 
-@app.post("/api/analyze", response_model=AnalyzeResponse)
-async def analyze_call(request: AnalyzeRequest):
-    """
-    Asosiy endpoint: Audio suhbatni tahlil qilish
-    
-    1. Audio URL dan faylni yuklab oladi
-    2. Whisper API orqali matnga aylantiradi (STT)
-    3. GPT-4o-mini orqali tahlil qiladi va 1-5 ball beradi
-    4. Natijani bazaga yozadi
-    """
+async def background_analyze(call_id: str, audio_url: str):
+    """Orqa fonda ishlovchi tahlil logikasi"""
     try:
-        # 1. STT — Ovozni matnga aylantirish
-        transcript = await transcribe_audio(request.audioUrl)
+        print(f"[Engine] {call_id} uchun tahlil boshlandi...")
+        transcript = await transcribe_audio(audio_url)
         
         if not transcript or len(transcript.strip()) < 10:
-            raise HTTPException(
-                status_code=400, 
-                detail="Audio fayldan matn ajratib bo'lmadi (juda qisqa yoki shovqinli)"
-            )
-        
-        # 2. LLM — Tahlil qilish
+            print(f"[Engine Error] {call_id} matn ajratib bo'lmadi")
+            update_analysis_status_failed(call_id)
+            return
+            
         score, summary, tag = await analyze_with_llm(transcript)
-        
-        # 3. Bazadan mos dars izlash
         lesson_id = find_lesson_in_db(tag) if tag else None
         
-        # 4. Bazaga yozish
         update_analysis_in_db(
-            call_id=request.callId,
+            call_id=call_id,
             score=score,
             summary=summary,
             transcript=transcript,
             lesson_id=lesson_id
         )
-        
-        return AnalyzeResponse(
-            callId=request.callId,
-            score=score,
-            summary=summary,
-            transcript=transcript,
-            recommendedLessonId=lesson_id
-        )
-    
-    except HTTPException:
-        raise
+        print(f"[Engine Success] {call_id} muvaffaqiyatli yakunlandi!")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Tahlilda xato: {str(e)}")
+        print(f"[Engine Error] {call_id} tahlilda xato: {str(e)}")
+        update_analysis_status_failed(call_id)
+
+
+@app.post("/api/analyze", response_model=QueuedResponse)
+async def analyze_call(request: AnalyzeRequest, background_tasks: BackgroundTasks):
+    """
+    Asinxron endpoint: Audio suhbatni tahlil qilish navbatga qo'yiladi
+    """
+    background_tasks.add_task(background_analyze, request.callId, request.audioUrl)
+    return QueuedResponse(
+        message="Tahlil navbatga qo'shildi va asinxron boshlandi",
+        callId=request.callId
+    )
 
 
 if __name__ == "__main__":

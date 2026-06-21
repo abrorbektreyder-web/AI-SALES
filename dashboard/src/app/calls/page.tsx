@@ -70,6 +70,8 @@ export default function CallsHistory() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    let timeoutId: NodeJS.Timeout;
+
     async function fetchCalls() {
       try {
         const token = localStorage.getItem("token");
@@ -121,7 +123,17 @@ export default function CallsHistory() {
       }
     }
     
+    // Initial fetch
     fetchCalls();
+
+    // Polling every 5 seconds for new completed calls
+    const poll = async () => {
+      await fetchCalls();
+      timeoutId = setTimeout(poll, 5000);
+    };
+    timeoutId = setTimeout(poll, 5000);
+
+    return () => clearTimeout(timeoutId);
   }, []);
 
   // Filter with useMemo

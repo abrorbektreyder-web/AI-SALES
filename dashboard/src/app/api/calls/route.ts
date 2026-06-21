@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
 
     const callRecord = await prisma.callRecord.create({
       data: {
-        userId: data.userId,
+        userId: auth.payload.userId, // Faqat token egasiga qo'shiladi (xavfsizlik)
         customerPhone: data.customerPhone,
         durationSec: data.durationSec,
         audioUrl: data.audioUrl,
@@ -56,7 +56,17 @@ export async function GET(req: NextRequest) {
   if (!auth.success) return auth.response;
 
   try {
+    let whereClause = {};
+    if (auth.payload.role === "ROP") {
+      // ROP faqat o'z firmasidagi qo'ng'iroqlarni ko'radi
+      whereClause = { user: { organizationId: auth.payload.organizationId || null } };
+    } else {
+      // AGENT faqat o'zini qo'ng'iroqlarini ko'radi
+      whereClause = { userId: auth.payload.userId };
+    }
+
     const calls = await prisma.callRecord.findMany({
+      where: whereClause,
       include: {
         user: true,
         analysis: true,

@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
     // Foydalanuvchini telefon raqamdan izlash
     const user = await prisma.user.findUnique({
       where: { phone: data.phone },
+      include: { organization: true },
     });
 
     if (!user) {
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
       phone: user.phone,
       role: user.role,
       name: user.name,
+      organizationId: user.organizationId,
     });
 
     return NextResponse.json({
@@ -73,6 +75,10 @@ export async function POST(req: NextRequest) {
         name: user.name,
         phone: user.phone,
         role: user.role,
+        organizationId: user.organizationId,
+        sipExtension: user.sipExtension,
+        sipPassword: user.sipPassword,
+        zadarmSipBase: user.organization?.zadarmSipBase,
       },
     }, { headers: corsHeaders() });
   } catch (error: any) {

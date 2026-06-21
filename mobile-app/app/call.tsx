@@ -1,26 +1,63 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, Alert } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+
+import { View, Text, StyleSheet, SafeAreaView, Alert, TouchableOpacity, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { PhoneOff, Mic } from 'lucide-react-native';
+import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, withRepeat, withTiming, withSequence } from 'react-native-reanimated';
 import { Audio } from 'expo-av';
 import * as SecureStore from 'expo-secure-store';
 import { sipClient } from '../lib/sipClient';
+import { useKeepAwake } from 'expo-keep-awake';
+import * as Notifications from 'expo-notifications';
 
 export default function CallScreen() {
+  useKeepAwake();
   const router = useRouter();
   const { number } = useLocalSearchParams();
   
   const [callDuration, setCallDuration] = useState(0);
   const [isRecording, setIsRecording] = useState(false);
-  const [recording, setRecording] = useState<Audio.Recording | null>(null);
-  const [callStatus, setCallStatus] = useState('DIALING...'); // 'DIALING...', 'CONNECTED'
+  const [callStatus, setCallStatus] = useState('SOZLANMOQDA...'); 
+  const [errorMessage, setErrorMessage] = useState('');
+  
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const recordingRef = useRef<Audio.Recording | null>(null);
+  const durationRef = useRef(0);
+
+
 
   // Animatsiyalar uchun qadriyatlar
   const pulseScale = useSharedValue(1);
   const avatarScale = useSharedValue(0.5);
   const avatarOpacity = useSharedValue(0);
+
+  const startForegroundService = async () => {
+    if (Platform.OS !== 'android') return;
+    try {
+      await Notifications.setNotificationChannelAsync('call', {
+        name: 'Active Call',
+        importance: Notifications.AndroidImportance.HIGH,
+      });
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: 'Suhbat davom etmoqda',
+          body: 'AI Sales Pilot orqali gaplashyapsiz...',
+          sticky: true,
+        },
+        trigger: null,
+        identifier: 'active-call',
+      });
+    } catch (e) {
+      console.log('Notification Error', e);
+    }
+  };
+
+  const stopForegroundService = async () => {
+    try {
+      await Notifications.dismissNotificationAsync('active-call');
+    } catch (e) {}
+  };
 
   useEffect(() => {
     // Ekran ochilganda "Gudok" animatsiyasini boshlash
@@ -31,41 +68,108 @@ export default function CallScreen() {
       -1, true
     );
 
-    let timer: any;
-    
-    // WebRTC SIP orqali internet-qong'iroq qilamiz
-    sipClient.initialize(
-      () => {
-        // Disconnect
-        stopRecordingAndUpload(true);
-        router.back();
-      },
-      () => {
+    const initCall = async () => {
+      // 1. Mikrofon ruxsatini oldindan so'rash (WebRTC session uchun muhim)
+      const permission = await Audio.requestPermissionsAsync();
+      if (permission.status !== 'granted') {
+          Alert.alert("Ruxsat yo'q", "Qo'ng'iroq qilish uchun mikrofon kerak!", [
+              { text: "OK", onPress: () => router.back() }
+          ]);
+          return;
       }
-    );
 
-    sipClient.makeCall(
-      (number as string), 
-      () => {
-        // Answered callback
-        setCallStatus('CONNECTED');
-        startRecording(); // Ovozni yozishni gaplashuv boshlanganda yoqamiz
-        timer = setInterval(() => {
-          setCallDuration((prev) => prev + 1);
-        }, 1000);
-      },
-      () => {
-        // Ended callback
-        handleHangUp();
+      // Audio-ni VOIP rejimiga o'tkazish
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+        shouldDuckAndroid: true,
+        playThroughEarpieceAndroid: false, // Dinamikda gaplashish uchun
+      });
+
+      // 2. Foydalanuvchi SIP ma'lumotlarini o'qish
+      let userDataStr = null;
+      if (Platform.OS === 'web') {
+        userDataStr = localStorage.getItem('user_data');
+      } else {
+        userDataStr = await SecureStore.getItemAsync('user_data');
       }
-    );
+
+      if (!userDataStr) {
+        Alert.alert("Xato", "SIP parollari topilmadi. Qaytadan login qiling.");
+        router.back();
+        return;
+      }
+
+      const userData = JSON.parse(userDataStr);
+      if (!userData.zadarmSipBase || !userData.sipExtension || !userData.sipPassword) {
+         Alert.alert("Xato", "Sizga ATS raqami yoki paroli biriktirilmagan!");
+         // Fallback mock uchun (agar xohlasangiz) lekin rostdan ishlashi uchun bular kerak.
+      }
+
+      const sipUsername = `${userData.zadarmSipBase}-${userData.sipExtension}`;
+      const sipPassword = userData.sipPassword;
+
+      // 3. SIP-ni ishga tushirish
+      console.log(`[CALL] Initializing SIP as ${sipUsername}...`);
+
+      await sipClient.initialize(
+        sipUsername,
+        sipPassword,
+        async () => {
+          // Disconnect callback
+          console.log("[CALL] SIP Disconnected. Stopping recording...");
+          await stopRecordingAndUpload(true);
+          router.back();
+        },
+        () => {
+          // General Answered callback
+        }
+      );
+
+      // 3. Start Recording IMMEDIATELY (for testing/local purposes)
+      console.log("[CALL] Recording starting now...");
+      startRecording();
+      setCallStatus('BOG\'LANMOQDA (TEST)...');
+
+      // 4. Start timer immediately
+      timerRef.current = setInterval(() => {
+        setCallDuration((prev) => {
+          const next = prev + 1;
+          durationRef.current = next;
+          return next;
+        });
+      }, 1000);
+
+      // 5. Attempt SIP call in background
+      startForegroundService();
+      sipClient.makeCall(
+        (number as string), 
+        () => {
+          console.log("[CALL] SIP Answered!");
+          setCallStatus('CONNECTED');
+        },
+        () => {
+          console.log("[CALL] SIP Ended");
+          handleHangUp();
+        }
+      );
+    };
+
+    initCall();
 
     return () => {
-      clearInterval(timer);
+      if (timerRef.current) clearInterval(timerRef.current);
+      stopForegroundService();
       sipClient.dispose();
-      if (recording) stopRecordingAndUpload(false);
+      // Cleanup: Agar recording qolib ketgan bo'lsa to'xtatamiz
+      if (recordingRef.current) {
+         recordingRef.current.stopAndUnloadAsync().catch(console.error);
+         recordingRef.current = null;
+      }
     };
+
   }, []);
+
 
   // Format Timer (MM:SS)
   const formatTime = (seconds: number) => {
@@ -91,28 +195,35 @@ export default function CallScreen() {
         Audio.RecordingOptionsPresets.HIGH_QUALITY
       );
       
-      setRecording(recording);
+      recordingRef.current = recording;
       setIsRecording(true);
       console.log('Recording started');
+
     } catch (err) {
       console.error('Failed to start recording', err);
     }
   };
 
   const stopRecordingAndUpload = async (shouldUpload = true) => {
-    if (!recording) return;
+    if (!recordingRef.current) return;
 
     try {
       setIsRecording(false);
-      await recording.stopAndUnloadAsync();
-      const uri = recording.getURI();
-      setRecording(null);
+      const rec = recordingRef.current;
+      recordingRef.current = null;
+      
+      await rec.stopAndUnloadAsync();
+      const uri = rec.getURI();
       console.log('Recording stopped and saved at', uri);
 
-      if (shouldUpload && uri && callDuration > 2) {
-        // Audio faylni serverga yuklaymiz (API Tahlil uchun)
-        uploadAudio(uri);
+      if (shouldUpload && uri) {
+        // Hamma qo'ng'iroqlarni yuklash (testing uchun)
+        if (durationRef.current >= 0) {
+            console.log("[CALL] Uploading recording...");
+            uploadAudio(uri);
+        }
       }
+
     } catch (err) {
       console.error('Failed to stop recording', err);
     }
@@ -120,58 +231,101 @@ export default function CallScreen() {
 
   const uploadAudio = async (uri: string) => {
     try {
-      // 1. Tokenni SecureStore dan olib kelamiz (login.tsx da 'auth_token' nomi bilan saqlanadi)
-      const token = await SecureStore.getItemAsync('auth_token');
+      // 1. Tokenni olish
+      let token = null;
+      if (Platform.OS === 'web') {
+        token = localStorage.getItem('auth_token');
+      } else {
+        token = await SecureStore.getItemAsync('auth_token');
+      }
+
       if (!token) {
-         console.warn("Foydalanuvchi tokeni topilmadi! Qayta login qiling.");
+         console.warn("Foydalanuvchi tokeni topilmadi!");
          return;
       }
 
-      // Production API (Login va Upload bir xil serverda bo'lishi shart!)
-      const API_URL = 'https://ai-sales-roan-three.vercel.app'; 
+      // API URL sozlash (Webda localhost, Mobilda IP yaxshi)
+      const API_URL = Platform.OS === 'web' ? 'http://localhost:3000' : 'http://172.24.96.1:3000'; 
       
       let formData = new FormData();
-      formData.append('audio', {
-        uri: uri,
-        name: 'test_call_recording.m4a',
-        type: 'audio/m4a'
-      } as any);
-      formData.append('customerPhone', (number as string) || '+998900000000');
-      formData.append('durationSec', callDuration.toString());
-
-      console.log("Yuklanmoqda...", API_URL + '/api/upload/audio');
       
+      if (Platform.OS === 'web') {
+        // Webda URI bu aslida blob URL, uni haqiqiy blobga o'tkazish kerak
+        const response = await fetch(uri);
+        const blob = await response.blob();
+        formData.append('audio', blob, 'test_call_recording.m4a');
+      } else {
+        formData.append('audio', {
+          uri: uri,
+          name: 'test_call_recording.m4a',
+          type: 'audio/m4a'
+        } as any);
+      }
+
+      formData.append('customerPhone', (number as string) || '+998900000000');
+      formData.append('durationSec', durationRef.current.toString());
+
+      console.log("[UPLOAD] Final Step: Sending fetch to", `${API_URL}/api/upload/audio`);
+
       const response = await fetch(`${API_URL}/api/upload/audio`, {
         method: 'POST',
         body: formData,
         headers: {
           'Authorization': `Bearer ${token}`,
           'Accept': 'application/json',
-          'Content-Type': 'multipart/form-data',
+          // Note: Content-Type omitted so browser sets boundary
         },
       });
 
-      const result = await response.json();
-      console.log("Upload natijasi:", result);
+      console.log("[UPLOAD] Status Received:", response.status);
       
-      if (response.ok) {
-         Alert.alert("Ajoyib!", "Audio AI ga jo'natildi. Dashboard orqali tekshiring!");
-      } else {
-         console.error("Upload Error Info: ", result);
-         Alert.alert("Xato", result.error || "Audio yuklashda xatolik yuz berdi. IP manzilni tekshiring.");
+      let result;
+      try {
+          const text = await response.text();
+          console.log("[UPLOAD] Raw Response Text:", text);
+          result = JSON.parse(text);
+      } catch (e) {
+          console.error("[UPLOAD] JSON Parse Error:", e);
+          result = { error: "Server noto'g'ri javob qaytardi" };
       }
-    } catch (error) {
-      console.error("Upload xatosi:", error);
-      Alert.alert("Xatolik", "Serverga ulanib bo'lmadi! Tarmoqni yoki IP-ni tekshiring.");
+
+      if (response.ok) {
+         console.log("[UPLOAD] SUCCESS!");
+         const msg = "Ajoyib! Ovoz AI tahlili uchun yuborildi. Dashboarddan tekshiring.";
+         if (Platform.OS === 'web') {
+           window.alert(msg);
+         } else {
+           Alert.alert("Ajoyib!", msg);
+         }
+      } else {
+         const errorMsg = result.error || "Audio yuklashda xatolik (Status: " + response.status + ")";
+         console.error("[UPLOAD] FAILED:", errorMsg);
+         if (Platform.OS === 'web') {
+           window.alert("Xato: " + errorMsg);
+         } else {
+           Alert.alert("Xato", errorMsg);
+         }
+      }
+    } catch (error: any) {
+      console.error("[UPLOAD] FATAL ERROR:", error);
+      const fatalMsg = "Serverga ulanib bo'lmadi! Tarmoqni yoki IP-ni tekshiring. (Xato: " + error.message + ")";
+      if (Platform.OS === 'web') {
+        window.alert(fatalMsg);
+      } else {
+        Alert.alert("Xatolik", fatalMsg);
+      }
     }
   };
 
-  const handleHangUp = () => {
+  const handleHangUp = async () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    stopForegroundService();
     sipClient.hangUp();
-    stopRecordingAndUpload(true); // Qong'iroq tugatildi -> serverga jo'nat
+    // Muhim: Navigatsiyadan OLDIN stopRecordingandUpload chaqiramiz (kutib kutmasligimiz ixtiyoriy lekin yozish to'xtashi shart)
+    await stopRecordingAndUpload(true); 
     router.back();
   };
+
 
   const animatedPulseStyle = useAnimatedStyle(() => {
     return {
@@ -191,7 +345,9 @@ export default function CallScreen() {
     <SafeAreaView style={styles.container}>
       {/* Yuqori qism - Foydalanuvchi info */}
       <View style={styles.topSection}>
+        <Text style={{ color: '#fff', fontSize: 16, marginBottom: 10 }}>{callStatus}</Text>
         <View style={styles.avatarWrapper}>
+
           <Animated.View style={[styles.pulseCircle, animatedPulseStyle]} />
           <Animated.View style={[styles.avatar, animatedAvatarStyle]}>
              <Text style={styles.avatarText}>{((number as string) || "Unknown").charAt(0) || "U"}</Text>
@@ -202,20 +358,25 @@ export default function CallScreen() {
         <Text style={styles.numberText}>{number}</Text>
         
         <View style={styles.statusContainer}>
-          {isRecording && <Mic size={16} color="#EF4444" style={{marginRight: 6}}/>}
+           {isRecording && <Ionicons name="mic" size={16} color="#EF4444" style={{marginRight: 6}}/>}
           <Text style={styles.timeText}>{formatTime(callDuration)}</Text>
         </View>
         <Text style={styles.recordingText}>
             {isRecording ? "Ovoz yozilmoqda (AI uchun)..." : ""}
         </Text>
+        {errorMessage ? (
+          <Text style={{color: '#ff4444', fontSize: 16, textAlign: 'center', marginTop: 20, marginHorizontal: 20}}>
+            {errorMessage}
+          </Text>
+        ) : null}
       </View>
 
       {/* Pastki qism - Boshqaruv elementlari */}
       <View style={styles.bottomSection}>
         <Animated.View style={styles.hangupWrapper}>
-          <View onTouchEnd={handleHangUp} style={styles.hangupButton}>
-            <PhoneOff size={36} color="#FFFFFF" fill="#FFFFFF" />
-          </View>
+          <TouchableOpacity onPress={handleHangUp} style={styles.hangupButton}>
+             <Ionicons name="call-outline" size={36} color="#FFFFFF" style={{ transform: [{ rotate: '135deg' }] }} />
+          </TouchableOpacity>
           <Text style={styles.hangupText}>Tugatish</Text>
         </Animated.View>
       </View>

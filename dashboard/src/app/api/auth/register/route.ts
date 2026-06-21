@@ -37,8 +37,18 @@ export async function POST(req: NextRequest) {
     // Parolni hashlash
     const hashedPassword = await bcrypt.hash(data.password, 12);
 
+    // Agar ROP bo'lsa yangi kompaniya (Organization) yaratamiz
+    let organizationId = null;
+    if (data.role === "ROP") {
+      const org = await prisma.organization.create({
+        data: { name: data.company || "Yangi Kompaniya" }
+      });
+      organizationId = org.id;
+      console.log(`[Register] Created Organization: ${org.id}`);
+    }
+
     // Foydalanuvchini bazaga saqlash
-    console.log(`[Register] Creating user: ${data.phone}, Role: ${data.role}, Co: ${data.company}`);
+    console.log(`[Register] Creating user: ${data.phone}, Role: ${data.role}`);
     const user = await prisma.user.create({
       data: {
         name: data.name,
@@ -47,6 +57,7 @@ export async function POST(req: NextRequest) {
         company: data.company,
         password: hashedPassword,
         role: data.role as "ROP" | "AGENT",
+        organizationId: organizationId,
       },
     });
 
@@ -56,6 +67,7 @@ export async function POST(req: NextRequest) {
       phone: user.phone,
       role: user.role,
       name: user.name,
+      organizationId: user.organizationId,
     });
 
     return NextResponse.json(
@@ -67,6 +79,7 @@ export async function POST(req: NextRequest) {
           name: user.name,
           phone: user.phone,
           role: user.role,
+          organizationId: user.organizationId,
         },
       },
       { status: 201 }

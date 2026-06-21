@@ -28,6 +28,7 @@ export interface JwtPayload {
   phone: string;
   role: string;
   name: string;
+  organizationId?: string | null;
 }
 
 export function signToken(payload: JwtPayload): string {
@@ -44,24 +45,7 @@ export function verifyToken(token: string): JwtPayload | null {
   } catch (err: any) {
     console.warn(`[Auth] Verification failed with current secret: ${err.message}`);
     
-    // Agar secret o'zgargan bo'lsa (masalan hot-reload sababli yoki eskirgan xardkod kalitlar)
-    const oldSecrets = [
-      "dev-only-secret-key-do-not-use-in-prod",
-      "juda-maxfiy-kalit-bu-ni-env-ga-kochirish-kerak", // kechagi eski tokenlar uchun
-      "ai-sales-pilot-jwt-secret-2026-change-in-production" // so'nggi ma'lum bo'lgan secret
-    ];
-    
-    for (const secret of oldSecrets) {
-      try {
-        const payload = jwt.verify(token, secret) as JwtPayload;
-        console.log(`[Auth] Token verified with fallback secret: ${secret.substring(0, 5)}...`);
-        return payload;
-      } catch {
-        continue;
-      }
-    }
-    
-    console.error(`[Auth] Token verification failed after all fallback secrets. Error: ${err.message}`);
+    console.error(`[Auth] Token verification failed. Error: ${err.message}`);
     // Error ni tashqariga ko'rsatish uchun "null" o'rniga "Error" tipida narsa yo'q, 
     // shunchaki null qaytaramiz lekint terminalda log qilamiz.
     return null;
