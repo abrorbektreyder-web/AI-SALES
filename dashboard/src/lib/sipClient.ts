@@ -1,8 +1,8 @@
-import { UserAgent, UserAgentOptions, Invoker, SessionState } from 'sip.js';
+import { UserAgent, UserAgentOptions, Inviter, SessionState } from 'sip.js';
 
 export class WebSipClient {
   private userAgent: UserAgent | null = null;
-  private currentSession: Invoker | null = null;
+  private currentSession: Inviter | null = null;
   private remoteAudioElement: HTMLAudioElement | null = null;
   private mockMode: boolean = false;
 
@@ -64,7 +64,7 @@ export class WebSipClient {
     const targetUri = UserAgent.makeURI(`sip:${targetNumber}@sip.zadarma.com`);
     if (!targetUri) throw new Error('Invalid target URI');
 
-    this.currentSession = new Invoker(this.userAgent, targetUri, {
+    this.currentSession = new Inviter(this.userAgent, targetUri, {
       sessionDescriptionHandlerOptions: {
         constraints: { audio: true, video: false }
       }

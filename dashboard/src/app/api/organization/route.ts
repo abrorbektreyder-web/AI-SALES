@@ -8,7 +8,7 @@ function getUser(req: NextRequest) {
   const auth = req.headers.get('Authorization');
   if (!auth) return null;
   try {
-    return jwt.verify(auth.replace('Bearer ', ''), JWT_SECRET) as { id: string; role: string };
+    return jwt.verify(auth.replace('Bearer ', ''), JWT_SECRET) as { userId: string; role: string };
   } catch { return null; }
 }
 
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
     }
 
     const dbUser = await prisma.user.findUnique({
-      where: { id: user.id },
+      where: { id: user.userId },
       include: { organization: true }
     });
 
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
   const { zadarmApiKey, zadarmApiSecret, zadarmSipBase, name } = await req.json();
 
   const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
+    where: { id: user.userId },
     include: { organization: true }
   });
 
@@ -73,11 +73,11 @@ export async function POST(req: NextRequest) {
         zadarmApiKey,
         zadarmApiSecret,
         zadarmSipBase,
-        users: { connect: { id: user.id } }
+        users: { connect: { id: user.userId } }
       }
     });
     await prisma.user.update({
-      where: { id: user.id },
+      where: { id: user.userId },
       data: { organizationId: org.id }
     });
   }
