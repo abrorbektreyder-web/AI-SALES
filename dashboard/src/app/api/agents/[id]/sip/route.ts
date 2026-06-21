@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import jwt from 'jsonwebtoken';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'ai-sales-pilot-jwt-secret-2026-change-in-production';
+const JWT_SECRET = process.env.JWT_SECRET as string;
 
 function getUser(req: NextRequest) {
   const auth = req.headers.get('Authorization');

@@ -97,10 +97,9 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // AI Engine (FastAPI -> Next.js local analyze API ga o'tkazildi)
     // Tahlil Vercel Serverless ichida tez bajarilishi uchun qisqa kutamiz (await)
     const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
-    const proto = req.headers.get("x-forwarded-proto") || "https";
+    const proto = req.headers.get("x-forwarded-proto") || "http"; // Testda http
     const appUrl = `${proto}://${host}`;
     
     try {
@@ -130,7 +129,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("Audio upload xatosi:", error);
     return NextResponse.json(
-      { error: "Server ichki xatosi" },
+      { error: "Server ichki xatosi: " + (error instanceof Error ? error.message : String(error)) },
       { status: 500 }
     );
   }

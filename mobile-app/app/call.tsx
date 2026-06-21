@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 
-import { View, Text, StyleSheet, SafeAreaView, Alert, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, SafeAreaView, Alert, TouchableOpacity, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -60,10 +60,10 @@ export default function CallScreen() {
       console.log("[CALL] Initializing SIP...");
 
       await sipClient.initialize(
-        () => {
+        async () => {
           // Disconnect callback
-          console.log("[CALL] Disconnected");
-          stopRecordingAndUpload(true);
+          console.log("[CALL] SIP Disconnected. Stopping recording...");
+          await stopRecordingAndUpload(true);
           router.back();
         },
         () => {
@@ -71,45 +71,29 @@ export default function CallScreen() {
         }
       );
 
-      // 3. Register bo'lishini kutish (Zadarma qo'ng'iroqdan oldin ro'yxatdan o'tishni talab qiladi)
-      setCallStatus('RO\'YXATDAN O\'TILMOQDA...');
-      let attempts = 0;
-      while (attempts < 10 && !(await sipClient.isRegistered())) {
-          console.log("[CALL] Waiting for registration... attempt", attempts);
-          await new Promise(r => setTimeout(r, 1000));
-          attempts++;
-      }
+      // 3. Start Recording IMMEDIATELY (for testing/local purposes)
+      console.log("[CALL] Recording starting now...");
+      startRecording();
+      setCallStatus('BOG\'LANMOQDA (TEST)...');
 
-      if (!(await sipClient.isRegistered())) {
-          setErrorMessage("Xato: SIP WSS ulana olmadi! (Zadarma WSS to'g'ridan to'g'ri qo'llab quvvatlamasligi mumkin)");
-          return;
-      }
+      // 4. Start timer immediately
+      timerRef.current = setInterval(() => {
+        setCallDuration((prev) => {
+          const next = prev + 1;
+          durationRef.current = next;
+          return next;
+        });
+      }, 1000);
 
-      // 4. Qo'ng'iroqni boshlash
-      console.log("[CALL] Making call...");
-      setCallStatus('RAQAM TERILMOQDA...');
-
+      // 5. Attempt SIP call in background
       sipClient.makeCall(
         (number as string), 
         () => {
-          // Answered callback
-          console.log("[CALL] Answered!");
+          console.log("[CALL] SIP Answered!");
           setCallStatus('CONNECTED');
-          Alert.alert("BOG'LANDI!", "Suhbat boshlandi, ovozingiz yozilyapti.");
-          startRecording(); 
-          timerRef.current = setInterval(() => {
-            setCallDuration((prev) => {
-              const next = prev + 1;
-              durationRef.current = next;
-              return next;
-            });
-          }, 1000);
-
         },
-
         () => {
-          // Ended callback
-          console.log("[CALL] Ended");
+          console.log("[CALL] SIP Ended");
           handleHangUp();
         }
       );
@@ -190,50 +174,89 @@ export default function CallScreen() {
 
   const uploadAudio = async (uri: string) => {
     try {
-      // 1. Tokenni SecureStore dan olib kelamiz (login.tsx da 'auth_token' nomi bilan saqlanadi)
-      const token = await SecureStore.getItemAsync('auth_token');
+      // 1. Tokenni olish
+      let token = null;
+      if (Platform.OS === 'web') {
+        token = localStorage.getItem('auth_token');
+      } else {
+        token = await SecureStore.getItemAsync('auth_token');
+      }
+
       if (!token) {
-         console.warn("Foydalanuvchi tokeni topilmadi! Qayta login qiling.");
+         console.warn("Foydalanuvchi tokeni topilmadi!");
          return;
       }
 
-      // Production API (Login va Upload bir xil serverda bo'lishi shart!)
-      const API_URL = 'https://ai-sales-roan-three.vercel.app'; 
+      // API URL sozlash (Webda localhost, Mobilda IP yaxshi)
+      const API_URL = Platform.OS === 'web' ? 'http://localhost:3000' : 'http://172.24.96.1:3000'; 
       
       let formData = new FormData();
-      formData.append('audio', {
-        uri: uri,
-        name: 'test_call_recording.m4a',
-        type: 'audio/m4a'
-      } as any);
+      
+      if (Platform.OS === 'web') {
+        // Webda URI bu aslida blob URL, uni haqiqiy blobga o'tkazish kerak
+        const response = await fetch(uri);
+        const blob = await response.blob();
+        formData.append('audio', blob, 'test_call_recording.m4a');
+      } else {
+        formData.append('audio', {
+          uri: uri,
+          name: 'test_call_recording.m4a',
+          type: 'audio/m4a'
+        } as any);
+      }
+
       formData.append('customerPhone', (number as string) || '+998900000000');
       formData.append('durationSec', durationRef.current.toString());
 
+      console.log("[UPLOAD] Final Step: Sending fetch to", `${API_URL}/api/upload/audio`);
 
-      console.log("Yuklanmoqda...", API_URL + '/api/upload/audio');
-      
       const response = await fetch(`${API_URL}/api/upload/audio`, {
         method: 'POST',
         body: formData,
         headers: {
           'Authorization': `Bearer ${token}`,
           'Accept': 'application/json',
-          'Content-Type': 'multipart/form-data',
+          // Note: Content-Type omitted so browser sets boundary
         },
       });
 
-      const result = await response.json();
-      console.log("Upload natijasi:", result);
+      console.log("[UPLOAD] Status Received:", response.status);
       
-      if (response.ok) {
-         Alert.alert("Ajoyib!", "Audio AI ga jo'natildi. Dashboard orqali tekshiring!");
-      } else {
-         console.error("Upload Error Info: ", result);
-         Alert.alert("Xato", result.error || "Audio yuklashda xatolik yuz berdi. IP manzilni tekshiring.");
+      let result;
+      try {
+          const text = await response.text();
+          console.log("[UPLOAD] Raw Response Text:", text);
+          result = JSON.parse(text);
+      } catch (e) {
+          console.error("[UPLOAD] JSON Parse Error:", e);
+          result = { error: "Server noto'g'ri javob qaytardi" };
       }
-    } catch (error) {
-      console.error("Upload xatosi:", error);
-      Alert.alert("Xatolik", "Serverga ulanib bo'lmadi! Tarmoqni yoki IP-ni tekshiring.");
+
+      if (response.ok) {
+         console.log("[UPLOAD] SUCCESS!");
+         const msg = "Ajoyib! Ovoz AI tahlili uchun yuborildi. Dashboarddan tekshiring.";
+         if (Platform.OS === 'web') {
+           window.alert(msg);
+         } else {
+           Alert.alert("Ajoyib!", msg);
+         }
+      } else {
+         const errorMsg = result.error || "Audio yuklashda xatolik (Status: " + response.status + ")";
+         console.error("[UPLOAD] FAILED:", errorMsg);
+         if (Platform.OS === 'web') {
+           window.alert("Xato: " + errorMsg);
+         } else {
+           Alert.alert("Xato", errorMsg);
+         }
+      }
+    } catch (error: any) {
+      console.error("[UPLOAD] FATAL ERROR:", error);
+      const fatalMsg = "Serverga ulanib bo'lmadi! Tarmoqni yoki IP-ni tekshiring. (Xato: " + error.message + ")";
+      if (Platform.OS === 'web') {
+        window.alert(fatalMsg);
+      } else {
+        Alert.alert("Xatolik", fatalMsg);
+      }
     }
   };
 

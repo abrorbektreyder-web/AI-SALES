@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { View, Text, StyleSheet, Pressable, SafeAreaView, Linking } from 'react-native';
+import { View, Text, StyleSheet, Pressable, SafeAreaView, Linking, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -96,8 +96,13 @@ export default function DialerScreen() {
 
   const handleLogout = async () => {
     try {
-      await SecureStore.deleteItemAsync('auth_token');
-      await SecureStore.deleteItemAsync('user_data');
+      if (Platform.OS === 'web') {
+        localStorage.removeItem('auth_token');
+        localStorage.removeItem('user_data');
+      } else {
+        await SecureStore.deleteItemAsync('auth_token');
+        await SecureStore.deleteItemAsync('user_data');
+      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.replace('/(auth)/login');
     } catch (e) {
@@ -129,8 +134,8 @@ export default function DialerScreen() {
       <Animated.View entering={FadeInUp.duration(500)} style={styles.header}>
         <View />
         <Pressable onPress={handleLogout} style={styles.logoutBtn}>
-          <Ionicons name="log-out-outline" color="#94A3B8" size={24} />
-          <Text style={{color: '#94A3B8', fontSize: 12, marginLeft: 4}}>Chiqish</Text>
+          <Ionicons name="log-out-outline" color="#38BDF8" size={20} />
+          <Text style={{color: '#38BDF8', fontSize: 13, marginLeft: 4, fontWeight: '600'}}>Chiqish</Text>
         </Pressable>
       </Animated.View>
 
@@ -169,14 +174,14 @@ export default function DialerScreen() {
           <DialButton num="#" letters=" " />
         </View>
 
-        <View style={[styles.row, { marginTop: 24, paddingHorizontal: 32 }]}>
+        <View style={[styles.row, { marginTop: 12, paddingHorizontal: 32 }]}>
           <View style={{ flex: 1 }} />
           
           <AnimatedButton
             onPress={handleCall}
             style={styles.callButton}
           >
-             <Ionicons name="call" size={32} color="#FFFFFF" />
+             <Ionicons name="call" size={28} color="#FFFFFF" />
           </AnimatedButton>
 
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -219,10 +224,10 @@ const styles = StyleSheet.create({
   },
   displayContainer: {
     flex: 1,
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 24,
-    paddingBottom: 40,
+    minHeight: 80,
   },
   displayText: {
     color: '#F8FAFC',
@@ -240,16 +245,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   dialButton: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     backgroundColor: '#1E293B',
     justifyContent: 'center',
     alignItems: 'center',
   },
   dialNumber: {
     color: '#F8FAFC',
-    fontSize: 28,
+    fontSize: 20,
     fontWeight: '400',
   },
   dialLetters: {
@@ -259,9 +264,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   callButton: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     backgroundColor: '#10B981',
     justifyContent: 'center',
     alignItems: 'center',

@@ -8,7 +8,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 
-const API_URL = 'https://ai-sales-roan-three.vercel.app/api'; 
+const API_URL = 'http://172.24.96.1:3000/api'; // LOCAL_IP_HERE
 
 export default function LoginScreen() {
   const [username, setUsername] = useState('');

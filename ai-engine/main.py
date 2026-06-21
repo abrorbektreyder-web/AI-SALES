@@ -234,14 +234,46 @@ async def analyze_with_llm(transcript: str) -> tuple[int, str, str]:
 
 # ========== API ENDPOINTS ==========
 
+
+
+@app.get("/")
+async def root():
+    """Service information"""
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(content=f"""
+        <html>
+            <head><title>AI Sales Pilot — Engine</title></head>
+            <body style="font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background: #0f172a; color: white;">
+                <h1 style="color: #38bdf8;">AI Sales Pilot — Engine is Running</h1>
+                <p>Status: <span style="color: #4ade80;">Active</span></p>
+                <div style="background: #1e293b; padding: 20px; border-radius: 8px; border: 1px solid #334155;">
+                    <p>API Docs: <a href="/docs" style="color: #38bdf8;">/docs</a></p>
+                    <p>Health Check: <a href="/api/health" style="color: #38bdf8;">/api/health</a></p>
+                </div>
+            </body>
+        </html>
+    """)
+
+
 @app.get("/api/health")
 async def health_check():
-    """Server holati"""
+    """Server holati va baza ulanishini tekshirish"""
+    db_status = "error"
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT 1")
+        cur.close()
+        conn.close()
+        db_status = "ok"
+    except Exception as e:
+        db_status = f"error: {str(e)}"
+
     return {
         "status": "ok",
         "engine": "AI Sales Pilot",
         "groq_configured": bool(GROQ_API_KEY),
-        "database_configured": bool(DATABASE_URL)
+        "database": db_status
     }
 
 

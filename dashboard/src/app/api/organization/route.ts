@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import jwt from 'jsonwebtoken';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'ai-sales-pilot-jwt-secret-2026-change-in-production';
+const JWT_SECRET = process.env.JWT_SECRET as string;
 
 function getUser(req: NextRequest) {
   const auth = req.headers.get('Authorization');
@@ -14,17 +14,29 @@ function getUser(req: NextRequest) {
 
 // GET /api/organization — Tashkilot sozlamalarini olish
 export async function GET(req: NextRequest) {
-  const user = getUser(req);
-  if (!user || user.role !== 'ROP') {
-    return NextResponse.json({ error: 'Ruxsat yo\'q' }, { status: 403 });
+  try {
+    const user = getUser(req);
+    if (!user || user.role !== 'ROP') {
+      return NextResponse.json({ error: 'Ruxsat yo\'q' }, { status: 403 });
+    }
+
+    const dbUser = await prisma.user.findUnique({
+      where: { id: user.id },
+      include: { organization: true }
+    });
+
+    if (!dbUser) {
+      return NextResponse.json({ error: 'Foydalanuvchi topilmadi' }, { status: 404 });
+    }
+
+    return NextResponse.json({ 
+      success: true, 
+      organization: dbUser.organization 
+    });
+  } catch (error: any) {
+    console.error('Organization GET Error:', error);
+    return NextResponse.json({ error: error.message || 'Server xatosi' }, { status: 500 });
   }
-
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
-    include: { organization: true }
-  });
-
-  return NextResponse.json({ organization: dbUser?.organization || null });
 }
 
 // POST /api/organization — Tashkilot yaratish yoki yangilash
