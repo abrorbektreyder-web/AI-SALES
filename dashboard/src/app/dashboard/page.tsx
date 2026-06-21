@@ -172,6 +172,12 @@ export default async function Dashboard() {
             </div>
             <div className="hidden sm:block h-8 w-px bg-white/10" />
             <Link
+              href="/billing"
+              className="flex items-center gap-2 px-3 py-2 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-500 rounded-lg transition-all border border-yellow-500/20 hover:border-yellow-500/40 text-sm font-medium"
+            >
+              <span className="hidden sm:inline">Tariflar</span>
+            </Link>
+            <Link
               href="/dialer"
               className="flex items-center gap-2 px-3 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 rounded-lg transition-all border border-emerald-500/20 hover:border-emerald-500/40 text-sm font-medium"
             >

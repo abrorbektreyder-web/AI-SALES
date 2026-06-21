@@ -16,7 +16,10 @@ model Organization {
   zadarmApiKey    String?
   zadarmApiSecret String?
   zadarmSipBase   String?  // Masalan: "559324" (ATS prefix)
-  
+  // Obuna tizimi
+  subscriptionTier      String   @default("STARTER") // STARTER, PRO, ENTERPRISE
+  subscriptionExpiresAt DateTime?
+
   users           User[]
   
   createdAt       DateTime @default(now())
