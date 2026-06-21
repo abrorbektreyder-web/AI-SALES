@@ -19,12 +19,12 @@ export class SipClient {
   private onCallAnswered: (() => void) | null = null;
   private mockMode: boolean = false;
 
-  public async initialize(onCallEnd: () => void, onCallAnswered: () => void) {
+  public async initialize(sipUsername: string, sipPassword: string, onCallEnd: () => void, onCallAnswered: () => void) {
     this.onCallEnd = onCallEnd;
     this.onCallAnswered = onCallAnswered;
 
-    // Default Zadarma setup
-    const sipUri = `sip:510156@sip.zadarma.com`;
+    // Zadarma setup
+    const sipUri = `sip:${sipUsername}@sip.zadarma.com`;
     const wssUrl = 'wss://webrtc.zadarma.com'; 
     
     if (this.userAgent) return; 
@@ -35,8 +35,8 @@ export class SipClient {
         server: wssUrl,
         connectionTimeout: 5, // Shorter timeout for local testing
       },
-      authorizationPassword: 'Fxbsg93Nj6',
-      authorizationUsername: '510156',
+      authorizationPassword: sipPassword,
+      authorizationUsername: sipUsername,
     };
 
     try {

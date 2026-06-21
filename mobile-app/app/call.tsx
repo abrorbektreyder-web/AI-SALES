@@ -56,10 +56,35 @@ export default function CallScreen() {
         playThroughEarpieceAndroid: false, // Dinamikda gaplashish uchun
       });
 
-      // 2. SIP-ni ishga tushirish
-      console.log("[CALL] Initializing SIP...");
+      // 2. Foydalanuvchi SIP ma'lumotlarini o'qish
+      let userDataStr = null;
+      if (Platform.OS === 'web') {
+        userDataStr = localStorage.getItem('user_data');
+      } else {
+        userDataStr = await SecureStore.getItemAsync('user_data');
+      }
+
+      if (!userDataStr) {
+        Alert.alert("Xato", "SIP parollari topilmadi. Qaytadan login qiling.");
+        router.back();
+        return;
+      }
+
+      const userData = JSON.parse(userDataStr);
+      if (!userData.zadarmSipBase || !userData.sipExtension || !userData.sipPassword) {
+         Alert.alert("Xato", "Sizga ATS raqami yoki paroli biriktirilmagan!");
+         // Fallback mock uchun (agar xohlasangiz) lekin rostdan ishlashi uchun bular kerak.
+      }
+
+      const sipUsername = `${userData.zadarmSipBase}-${userData.sipExtension}`;
+      const sipPassword = userData.sipPassword;
+
+      // 3. SIP-ni ishga tushirish
+      console.log(`[CALL] Initializing SIP as ${sipUsername}...`);
 
       await sipClient.initialize(
+        sipUsername,
+        sipPassword,
         async () => {
           // Disconnect callback
           console.log("[CALL] SIP Disconnected. Stopping recording...");
@@ -67,7 +92,7 @@ export default function CallScreen() {
           router.back();
         },
         () => {
-          // General Answered callback (already handled in makeCall, but good to have)
+          // General Answered callback
         }
       );
 

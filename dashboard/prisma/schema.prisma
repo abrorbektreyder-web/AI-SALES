@@ -47,6 +47,7 @@ model User {
   
   // Zadarma ATS ichki raqami (masalan: 100, 101, 102...)
   sipExtension  String?
+  sipPassword   String?
   
   organizationId String?
   organization   Organization? @relation(fields: [organizationId], references: [id])
